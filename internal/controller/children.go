@@ -835,7 +835,8 @@ func (c ChildResourceUpdates) Status(
 				idle = state == amaltheadevv1alpha1.Succeeded || state == amaltheadevv1alpha1.Failed
 			}
 		}
-	} else {
+	} else if state != amaltheadevv1alpha1.Hibernated {
+		// A hibernated session has no pod by design, and stale quota events from before hibernation must not mark it as failed
 		events := v1.EventList{}
 		if err := r.List(ctx,
 			&events,
