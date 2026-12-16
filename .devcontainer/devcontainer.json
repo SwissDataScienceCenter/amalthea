@@ -26,7 +26,9 @@
 		"ghcr.io/dhoeric/features/k9s:1": {
 			"version": "0.51.0"
 		},
-		"ghcr.io/devcontainers/features/python:1": {},
+		"ghcr.io/devcontainers/features/python:1": {
+			"toolsToInstall": "flake8,autopep8,black,yapf,mypy,pydocstyle,pycodestyle,bandit,pipenv,virtualenv,pytest,pylint,chartpress"
+		},
 		"./fix-yarnpkg": {}
 	},
 	"containerEnv": {"LOCALBIN": "/${containerWorkspaceFolder}/bin_devcontainer"}
