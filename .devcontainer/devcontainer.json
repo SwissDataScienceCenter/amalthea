@@ -1,13 +1,14 @@
 {
 	"name": "Amalthea",
-	"image": "mcr.microsoft.com/devcontainers/go:2-1.26-trixie",
+	"image": "mcr.microsoft.com/devcontainers/go:2-1.27-trixie",
 	"build": {
 		"args": {
 			"DEV_BUILD": true
 		}
 	},
 	"containerUser": "root",
-	"postCreateCommand": " go mod download && pipx install chartpress && git config --global --add safe.directory ${containerWorkspaceFolder} && make cleanup-test-e2e && make kind_cluster && echo alias k=kubectl >> ~/.bashrc && make kustomize controller-gen operator-sdk envtest",
+	// NOTE: "pipx install chartpress" in "postCreateCommand" fails in GitHub actions :(
+	"postCreateCommand": " go mod download && git config --global --add safe.directory ${containerWorkspaceFolder} && make cleanup-test-e2e && make kind_cluster && echo alias k=kubectl >> ~/.bashrc && make kustomize controller-gen operator-sdk envtest",
 	"features": {
 		"ghcr.io/eitsupi/devcontainer-features/jq-likes:2": {
 			"jqVersion": "latest",
@@ -24,7 +25,10 @@
 		"ghcr.io/dhoeric/features/k9s:1": {
 			"version": "0.51.0"
 		},
-		"ghcr.io/devcontainers/features/python:1": {},
+		"ghcr.io/devcontainers/features/python:1": {
+			// NOTE: this uses pipx to install tools; we add "chartpress" to the default tool list
+			"toolsToInstall": "flake8,autopep8,black,yapf,mypy,pydocstyle,pycodestyle,bandit,pipenv,virtualenv,pytest,pylint,chartpress"
+		},
 		"./fix-yarnpkg": {}
 	},
 	"containerEnv": {"LOCALBIN": "/${containerWorkspaceFolder}/bin_devcontainer"}
