@@ -53,6 +53,7 @@ const RemoteSessionControllerPort int32 = 65532
 const TunnelPort int32 = 65531
 
 var sidecarsImage string = getSidecarsImage()
+var authproxyImage string = getAuthproxyImage()
 var rcloneStorageClass string = getStorageClass()
 var rcloneDefaultStorage resource.Quantity = resource.MustParse("1Gi")
 var useNoneSameSiteSessionCookie = getUseNoneSameSiteSessionCookie()
@@ -145,6 +146,9 @@ func (cr *AmaltheaSession) Pod(cfg config.AmaltheaSessionConfiguration) (*v1.Pod
 	}
 	containers = append(containers, cr.Spec.ExtraContainers...)
 
+	containers = withProxyEnv(cr.Spec.Proxy, containers)
+	initContainers = withProxyEnv(cr.Spec.Proxy, initContainers)
+
 	imagePullSecrets := []v1.LocalObjectReference{}
 	for _, sec := range cr.Spec.ImagePullSecrets {
 		imagePullSecrets = append(imagePullSecrets, v1.LocalObjectReference{Name: sec.Name})
@@ -154,15 +158,20 @@ func (cr *AmaltheaSession) Pod(cfg config.AmaltheaSessionConfiguration) (*v1.Pod
 		ServiceAccountName:           cr.Spec.ServiceAccountName,
 		EnableServiceLinks:           ptr.To(false),
 		AutomountServiceAccountToken: ptr.To(false),
-		SecurityContext:              &v1.PodSecurityContext{FSGroup: &cr.Spec.Session.RunAsGroup},
-		Containers:                   containers,
-		InitContainers:               initContainers,
-		Volumes:                      volumes,
-		Tolerations:                  cr.Spec.Tolerations,
-		NodeSelector:                 cr.Spec.NodeSelector,
-		Affinity:                     cr.Spec.Affinity,
-		PriorityClassName:            cr.Spec.PriorityClassName,
-		ImagePullSecrets:             imagePullSecrets,
+		SecurityContext: &v1.PodSecurityContext{
+			FSGroup: &cr.Spec.Session.RunAsGroup,
+			// Required by the "restricted" Pod Security Standard. Containers that set their own
+			// seccomp profile (e.g. user-provided extra containers) still override this.
+			SeccompProfile: &v1.SeccompProfile{Type: v1.SeccompProfileTypeRuntimeDefault},
+		},
+		Containers:        containers,
+		InitContainers:    initContainers,
+		Volumes:           volumes,
+		Tolerations:       cr.Spec.Tolerations,
+		NodeSelector:      cr.Spec.NodeSelector,
+		Affinity:          cr.Spec.Affinity,
+		PriorityClassName: cr.Spec.PriorityClassName,
+		ImagePullSecrets:  imagePullSecrets,
 	}
 
 	if cfg.ClusterType == config.OpenShift {
@@ -876,6 +885,14 @@ func getSidecarsImage() string {
 	return sc
 }
 
+func getAuthproxyImage() string {
+	img := os.Getenv("OAUTH2_PROXY_IMAGE")
+	if img == "" {
+		img = "quay.io/oauth2-proxy/oauth2-proxy:v7.6.0"
+	}
+	return img
+}
+
 func getUseNoneSameSiteSessionCookie() bool {
 	return strings.ToLower(os.Getenv("USE_NONE_SAME_SITE_SESSION_COOKIE")) == "true"
 }
@@ -1078,9 +1095,10 @@ func (cr *AmaltheaSession) sessionContainerLocal(volumeMounts []v1.VolumeMount, 
 	}
 	// Assign security context
 	securityContext := &v1.SecurityContext{
-		RunAsNonRoot: ptr.To(true),
-		RunAsUser:    ptr.To(session.RunAsUser),
-		RunAsGroup:   ptr.To(session.RunAsGroup),
+		AllowPrivilegeEscalation: ptr.To(false),
+		RunAsNonRoot:             ptr.To(true),
+		RunAsUser:                ptr.To(session.RunAsUser),
+		RunAsGroup:               ptr.To(session.RunAsGroup),
 		Capabilities: &v1.Capabilities{
 			Drop: []v1.Capability{"ALL"},
 		},
@@ -1252,6 +1270,9 @@ func (cr *AmaltheaSession) tunnelContainer() v1.Container {
 		},
 		Env: []v1.EnvVar{
 			{Name: "WSTUNNEL_PORT", Value: fmt.Sprintf("%d", TunnelPort)},
+			// wstunnel otherwise starts one worker thread per CPU it can see, and each costs memory:
+			// ~70Mi on an 8-CPU node against this container's 64Mi limit, which is what OOMKills it.
+			{Name: "WSTUNNEL_WORKER_THREADS", Value: "2"},
 			{
 				Name: "WSTUNNEL_SECRET",
 				ValueFrom: ptr.To(v1.EnvVarSource{
